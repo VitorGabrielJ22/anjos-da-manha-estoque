@@ -10,7 +10,7 @@ A ONG sai para distribuir alimentos em 3 carros e não sabe quanto de cada item 
 
 | Pasta | O que é | Onde funciona |
 |---|---|---|
-| `versao-ao-vivo/` | Estoque compartilhado entre vários celulares, com depósito e carros. Mostra o saldo de cada local ao vivo. |
+| `versao-ao-vivo/` | Estoque compartilhado entre vários celulares, com depósito e carros. Mostra o saldo de cada local ao vivo. | Link navegador. |
 | `versao-simples/` | Ingredientes, receitas e entrega com registro de horário. Os dados ficam só no aparelho. | Qualquer navegador, inclusive GitHub Pages. |
 
 ## Funcionalidades
