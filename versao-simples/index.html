@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Anjos da Manhã · Estoque</title>
+<meta name="claude:search" content="Organizador de estoque para uma ONG. Guarda ingredientes com quantidades, monta receitas (como hot dog) que calculam quantas unidades dá para fazer, e controla a entrega com um registro de horário de cada saída. Visual escuro, feito para o celular.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f4f5f8;--card:#fff;--ink:#16203a;--mut:#667089;--line:#dde1ec;--acc:#c9791a;--accink:#fff;--ok:#1f8a4c;--bad:#c23b3b;--field:#eef0f6}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1526;--card:#182038;--ink:#e9edf8;--mut:#8f9ab8;--line:#27315227;--line:#2a3452;--acc:#e8a03a;--accink:#1a1204;--ok:#5ec98a;--bad:#ef7a7a;--field:#0f1526}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1526;--card:#182038;--ink:#e9edf8;--mut:#8f9ab8;--line:#2a3452;--acc:#e8a03a;--accink:#1a1204;--ok:#5ec98a;--bad:#ef7a7a;--field:#0f1526}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*:before,*:after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Segoe UI",Roboto,system-ui,sans-serif;padding-bottom:84px}
+main{max-width:560px;margin:0 auto;padding:18px 14px}
+h1{font-size:26px;margin:4px 0 2px}h2{font-size:18px;margin:26px 0 10px}
+p.s{color:var(--mut);margin:0 0 16px;font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.row{display:flex;align-items:center;gap:8px}.grow{flex:1;min-width:0}
+.n{font-weight:600}.u{color:var(--mut);font-size:13px}
+input,select{background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;min-width:0}
+input.q{width:76px;text-align:center}
+button{font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:44px;cursor:pointer}
+button.p{background:var(--acc);color:var(--accink);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.x{color:var(--bad)}.ok{color:var(--ok)}.bad{color:var(--bad)}
+.line{display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:3px 0}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;border:0;border-radius:0;background:none;padding:14px 4px;color:var(--mut);border-top:3px solid transparent}
+nav button.on{color:var(--ink);border-top-color:var(--acc);font-weight:600}
+.log{font-size:14px;display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.msg{background:var(--acc);color:var(--accink);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-weight:600}
+.empty{color:var(--mut);padding:8px 0}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+var S={ing:[],rec:[],ready:{},log:[]};
+try{var raw=localStorage.getItem('estoque-ong');if(raw){var p=JSON.parse(raw);if(p&&p.ing)S=p}}catch(e){}
+function save(){try{localStorage.setItem('estoque-ong',JSON.stringify(S))}catch(e){}}
+var tab='ing',msg='',mult={},draft={name:'',rows:[{id:'',q:1}]};
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function uid(){return Math.random().toString(36).slice(2,9)}
+function ing(id){return S.ing.find(function(i){return i.id===id})}
+function num(v){v=parseFloat(String(v).replace(',','.'));return isFinite(v)&&v>0?v:0}
+function fmt(n){return String(Math.round(n*100)/100).replace('.',',')}
+function when(t){return new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}
+function maxMake(r){var m=Infinity;r.items.forEach(function(it){var g=ing(it.id);m=Math.min(m,g&&it.q>0?Math.floor(g.qty/it.q+1e-9):0)});return m===Infinity?0:m}
+
+function vIng(){
+  var h='<h1>Ingredientes</h1><p class="s">O que temos guardado. Ajuste as quantidades quando chegar ou usar algo.</p>';
+  if(!S.ing.length)h+='<div class="empty">Nenhum ingrediente ainda. Adicione o primeiro abaixo.</div>';
+  S.ing.forEach(function(i){
+    h+='<div class="card row"><div class="grow"><div class="n">'+esc(i.name)+'</div><div class="u">'+esc(i.unit)+'</div></div>'+
+    '<button data-a="dec" data-id="'+i.id+'" aria-label="Diminuir">−</button>'+
+    '<input class="q" inputmode="decimal" value="'+fmt(i.qty)+'" data-c="setq" data-id="'+i.id+'" aria-label="Quantidade de '+esc(i.name)+'">'+
+    '<button data-a="inc" data-id="'+i.id+'" aria-label="Aumentar">+</button>'+
+    '<button class="x" data-a="delIng" data-id="'+i.id+'" aria-label="Remover">✕</button></div>';
+  });
+  h+='<h2>Novo ingrediente</h2><div class="card"><div class="row" style="margin-bottom:8px"><input class="grow" id="ni-name" placeholder="Nome (ex.: Pão)"><select id="ni-unit"><option>un</option><option>kg</option><option>g</option><option>l</option><option>ml</option></select></div>'+
+  '<div class="row"><input class="grow" id="ni-qty" inputmode="decimal" placeholder="Quantidade em estoque"><button class="p" data-a="addIng">Adicionar</button></div></div>';
+  return h;
+}
+
+function vRec(){
+  var h='<h1>Receitas</h1><p class="s">Monte a receita de 1 unidade e veja quantas dá para fazer com o estoque.</p>';
+  if(!S.rec.length)h+='<div class="empty">Nenhuma receita ainda. Crie a primeira abaixo.</div>';
+  S.rec.forEach(function(r){
+    var n=mult[r.id]||1,mx=maxMake(r),can=n>0&&n<=mx;
+    h+='<div class="card"><div class="row"><div class="grow n">'+esc(r.name)+'</div><button class="x" data-a="delRec" data-id="'+r.id+'" aria-label="Remover receita">✕</button></div>';
+    h+='<div class="u" style="margin:4px 0 8px">Dá para fazer agora: <b class="'+(mx>0?'ok':'bad')+'">'+mx+'</b></div>';
+    r.items.forEach(function(it){
+      var g=ing(it.id),need=it.q*n,have=g?g.qty:0,good=have>=need-1e-9;
+      h+='<div class="line"><span>'+esc(g?g.name:'(ingrediente removido)')+'</span><span class="'+(good?'ok':'bad')+'">'+fmt(need)+' '+esc(g?g.unit:'')+' <span class="u">de '+fmt(have)+'</span></span></div>';
+    });
+    h+='<div class="row" style="margin-top:10px"><span class="u">Quantidade a fazer</span><input class="q" inputmode="numeric" value="'+n+'" data-c="mult" data-id="'+r.id+'"><button class="p grow" data-a="make" data-id="'+r.id+'"'+(can?'':' disabled')+'>Produzir</button></div></div>';
+  });
+  h+='<h2>Nova receita</h2><div class="card"><input style="width:100%;margin-bottom:8px" id="nr-name" placeholder="Nome (ex.: Hot dog)" value="'+esc(draft.name)+'" data-c="dname">';
+  draft.rows.forEach(function(r,k){
+    h+='<div class="row" style="margin-bottom:8px"><select class="grow" data-c="drow" data-k="'+k+'"><option value="">Ingrediente…</option>'+
+    S.ing.map(function(i){return'<option value="'+i.id+'"'+(i.id===r.id?' selected':'')+'>'+esc(i.name)+' ('+esc(i.unit)+')</option>'}).join('')+'</select>'+
+    '<input class="q" inputmode="decimal" value="'+fmt(r.q)+'" data-c="drq" data-k="'+k+'" aria-label="Quantidade por unidade"></div>';
+  });
+  h+='<div class="row"><button data-a="addRow">+ Ingrediente</button><button class="p grow" data-a="saveRec">Salvar receita</button></div><div class="u" style="margin-top:8px">A quantidade é a usada para fazer 1 unidade.</div></div>';
+  return h;
+}
+
+function vEnt(){
+  var h='<h1>Entrega</h1><p class="s">Dê baixa no que sai. Cada saída fica registrada com o horário.</p>',any=false;
+  function item(key,name,unit,qty){
+    any=true;
+    return'<div class="card"><div class="row"><div class="grow"><div class="n">'+esc(name)+'</div><div class="u">Disponível: '+fmt(qty)+' '+esc(unit)+'</div></div>'+
+    '<input class="q" id="d-'+key+'" inputmode="decimal" placeholder="Qtd" aria-label="Quantidade a entregar de '+esc(name)+'"><button class="p" data-a="deliver" data-key="'+key+'">Entregar</button></div></div>';
+  }
+  var a='',b='';
+  S.rec.forEach(function(r){var q=S.ready[r.id]||0;if(q>0)a+=item('r-'+r.id,r.name,'un',q)});
+  S.ing.forEach(function(i){if(i.qty>0)b+=item('i-'+i.id,i.name,i.unit,i.qty)});
+  if(a)h+='<h2>Prontos para entregar</h2>'+a;
+  if(b)h+='<h2>Ingredientes</h2>'+b;
+  if(!any)h+='<div class="empty">Nada para entregar ainda. Produza uma receita ou cadastre ingredientes.</div>';
+  h+='<h2>Registro</h2>';
+  if(!S.log.length)h+='<div class="empty">Nenhum movimento ainda.</div>';
+  S.log.slice(0,60).forEach(function(l){
+    h+='<div class="log"><span>'+esc(l.t)+' · '+esc(l.name)+'</span><span><b>'+(l.type==='Produzido'?'+':'−')+fmt(l.qty)+' '+esc(l.unit)+'</b> <span class="u">'+when(l.at)+'</span></span></div>';
+  });
+  return h;
+}
+
+function render(){
+  var v=tab==='ing'?vIng():tab==='rec'?vRec():vEnt();
+  document.getElementById('app').innerHTML=(msg?'<div class="msg" role="status">'+esc(msg)+'</div>':'')+v;
+  document.getElementById('nav').innerHTML=[['ing','📦 Ingredientes'],['rec','📋 Receitas'],['ent','🚚 Entrega']].map(function(t){return'<button data-a="tab" data-t="'+t[0]+'" class="'+(tab===t[0]?'on':'')+'">'+t[1]+'</button>'}).join('');
+  msg='';
+}
+function addLog(type,name,qty,unit){S.log.unshift({type:type,t:type,name:name,qty:qty,unit:unit,at:Date.now()});if(S.log.length>300)S.log.length=300}
+
+document.addEventListener('click',function(e){
+  var b=e.target.closest('[data-a]');if(!b)return;
+  var a=b.dataset.a,id=b.dataset.id,g;
+  if(a==='tab'){tab=b.dataset.t}
+  else if(a==='inc'||a==='dec'){g=ing(id);g.qty=Math.max(0,g.qty+(a==='inc'?1:-1))}
+  else if(a==='delIng'){S.ing=S.ing.filter(function(i){return i.id!==id});S.rec.forEach(function(r){r.items=r.items.filter(function(x){return x.id!==id})})}
+  else if(a==='addIng'){
+    var nm=document.getElementById('ni-name').value.trim();
+    if(!nm){msg='Digite o nome do ingrediente.'}else{S.ing.push({id:uid(),name:nm,unit:document.getElementById('ni-unit').value,qty:num(document.getElementById('ni-qty').value)});msg=nm+' adicionado.'}
+  }
+  else if(a==='addRow'){draft.rows.push({id:'',q:1})}
+  else if(a==='saveRec'){
+    var items=draft.rows.filter(function(r){return r.id&&r.q>0});
+    if(!draft.name.trim())msg='Dê um nome à receita.';
+    else if(!items.length)msg='Escolha pelo menos um ingrediente.';
+    else{S.rec.push({id:uid(),name:draft.name.trim(),items:items.map(function(r){return{id:r.id,q:r.q}})});draft={name:'',rows:[{id:'',q:1}]};msg='Receita salva.'}
+  }
+  else if(a==='delRec'){S.rec=S.rec.filter(function(r){return r.id!==id})}
+  else if(a==='make'){
+    var r=S.rec.find(function(x){return x.id===id}),n=mult[id]||1;
+    if(n>0&&n<=maxMake(r)){r.items.forEach(function(it){ing(it.id).qty-=it.q*n});S.ready[id]=(S.ready[id]||0)+n;addLog('Produzido',r.name,n,'un');msg=n+' '+r.name+' prontos para entrega.'}
+  }
+  else if(a==='deliver'){
+    var key=b.dataset.key,q=num(document.getElementById('d-'+key).value),rid=key.slice(2);
+    if(!q){msg='Digite a quantidade a entregar.'}
+    else if(key[0]==='r'){var rr=S.rec.find(function(x){return x.id===rid});if(q>(S.ready[rid]||0))msg='Quantidade maior que a disponível.';else{S.ready[rid]-=q;addLog('Entregue',rr.name,q,'un');msg='Entrega registrada.'}}
+    else{g=ing(rid);if(q>g.qty)msg='Quantidade maior que a disponível.';else{g.qty-=q;addLog('Entregue',g.name,q,g.unit);msg='Entrega registrada.'}}
+  }
+  save();render();
+});
+document.addEventListener('change',function(e){
+  var el=e.target,c=el.dataset.c;if(!c)return;
+  if(c==='setq'){ing(el.dataset.id).qty=num(el.value);save();render()}
+  else if(c==='mult'){mult[el.dataset.id]=Math.floor(num(el.value))||1;render()}
+  else if(c==='dname'){draft.name=el.value}
+  else if(c==='drow'){draft.rows[el.dataset.k].id=el.value}
+  else if(c==='drq'){draft.rows[el.dataset.k].q=num(el.value)}
+});
+document.addEventListener('input',function(e){if(e.target.dataset.c==='dname')draft.name=e.target.value});
+render();
+</script>
+</body>
+</html>

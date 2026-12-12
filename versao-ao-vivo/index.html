@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Anjos da Manhã · Estoque</title>
+<meta name="claude:search" content="Controle de estoque ao vivo da ONG Anjos da Manhã. Mostra quanto de cada item existe no depósito e em cada carro, registra entradas, transferências, entregas e produção de receitas como hot dog, com horário. Visual escuro para celular.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f4f5f8;--card:#fff;--ink:#16203a;--mut:#667089;--line:#dde1ec;--acc:#c9791a;--accink:#fff;--ok:#1f8a4c;--bad:#c23b3b;--field:#eef0f6}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1526;--card:#182038;--ink:#e9edf8;--mut:#8f9ab8;--line:#2a3452;--acc:#e8a03a;--accink:#1a1204;--ok:#5ec98a;--bad:#ef7a7a;--field:#0f1526}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1526;--card:#182038;--ink:#e9edf8;--mut:#8f9ab8;--line:#2a3452;--acc:#e8a03a;--accink:#1a1204;--ok:#5ec98a;--bad:#ef7a7a;--field:#0f1526}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*:before,*:after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Segoe UI",Roboto,system-ui,sans-serif;padding-bottom:84px}
+main{max-width:560px;margin:0 auto;padding:18px 14px}
+h1{font-size:26px;margin:4px 0 2px}h2{font-size:18px;margin:26px 0 10px}
+p.s{color:var(--mut);margin:0 0 14px;font-size:14px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ok);margin-right:6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.row{display:flex;align-items:center;gap:8px}.grow{flex:1;min-width:0}
+.n{font-weight:600}.u{color:var(--mut);font-size:13px}
+.big{font-size:22px;font-weight:700;text-align:right}.big.z{color:var(--mut);font-weight:400}
+input,select{background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;min-width:0;width:100%}
+input.q{width:76px;text-align:center}
+.f{display:flex;flex-direction:column;gap:8px}
+label{font-size:13px;color:var(--mut)}
+button{font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:44px;cursor:pointer}
+button.p{background:var(--acc);color:var(--accink);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:10px}
+.chips button{white-space:nowrap;border-radius:20px}.chips button.on{background:var(--acc);color:var(--accink);border-color:var(--acc);font-weight:600}
+.x{color:var(--bad)}.ok{color:var(--ok)}.bad{color:var(--bad)}
+.line{display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:3px 0}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;border:0;border-radius:0;background:none;padding:14px 2px;color:var(--mut);border-top:3px solid transparent;font-size:14px}
+nav button.on{color:var(--ink);border-top-color:var(--acc);font-weight:600}
+.log{font-size:14px;padding:8px 0;border-bottom:1px solid var(--line)}
+.msg{background:var(--acc);color:var(--accink);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-weight:600}
+.empty{color:var(--mut);padding:8px 0}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+var DB=null,CW=true,items=[],locs=[],recs=[],moves=[],loaded=0,failed='',tab='pn',locF='all',msg='',timer=null,drop=[],mult={},recLoc='';
+var draft={name:'',rows:[{id:'',q:1}]},who='';
+try{who=localStorage.getItem('adm-who')||''}catch(e){}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function uid(){return Math.random().toString(36).slice(2,10)}
+function num(v){v=parseFloat(String(v).replace(',','.'));return isFinite(v)&&v>0?v:0}
+function fmt(n){return String(Math.round(n*100)/100).replace('.',',')}
+function when(t){return new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}
+function val(id){var e=document.getElementById(id);return e?e.value:''}
+function I(id){return items.find(function(x){return x.id===id})}
+function L(id){return locs.find(function(x){return x.id===id})}
+var bal={};
+function calc(){bal={};moves.forEach(function(m){var b=bal[m.loc]||(bal[m.loc]={});b[m.item]=(b[m.item]||0)+m.d})}
+function B(l,i){return Math.round(((bal[l]&&bal[l][i])||0)*1000)/1000}
+function tot(i){var s=0;locs.forEach(function(l){s+=B(l.id,i)});return s}
+function opts(list,sel,ph){return(ph?'<option value="">'+ph+'</option>':'')+list.map(function(x){return'<option value="'+x.id+'"'+(x.id===sel?' selected':'')+'>'+esc(x.name)+'</option>'}).join('')}
+function byName(a,b){return a.name.localeCompare(b.name,'pt-BR')}
+
+function vPn(){
+  var h='<h1>Anjos da Manhã</h1><p class="s"><span class="dot"></span>Estoque ao vivo. Atualiza sozinho quando alguém registra um movimento.</p>';
+  if(!locs.length)h+=CW?'<div class="card"><p style="margin-top:0">Comece criando os locais de estoque.</p><button class="p" data-a="seed">Criar Depósito e 3 carros</button></div>':'<div class="empty">Nenhum local cadastrado ainda.</div>';
+  h+='<div class="chips"><button class="'+(locF==='all'?'on':'')+'" data-a="loc" data-id="all">Todos</button>'+locs.map(function(l){return'<button class="'+(locF===l.id?'on':'')+'" data-a="loc" data-id="'+l.id+'">'+esc(l.name)+'</button>'}).join('')+'</div>';
+  if(!items.length)h+='<div class="empty">Nenhum item ainda. Cadastre o primeiro abaixo.</div>';
+  items.forEach(function(i){
+    var q=locF==='all'?tot(i.id):B(locF,i.id),sub='';
+    if(locF==='all')sub=locs.map(function(l){var b=B(l.id,i.id);return b?esc(l.name)+': '+fmt(b):''}).filter(Boolean).join(', ');
+    h+='<div class="card row"><div class="grow"><div class="n">'+esc(i.name)+(i.product?' <span class="u">(pronto)</span>':'')+'</div><div class="u">'+(sub||esc(i.unit))+'</div></div><div class="big'+(q<=0?' z':'')+'">'+fmt(q)+' <span class="u">'+esc(i.unit)+'</span></div></div>';
+  });
+  if(CW){
+    h+='<h2>Novo item</h2><div class="card f"><div class="row"><input id="ni-n" placeholder="Nome (ex.: Pão)"><select id="ni-u" style="width:90px"><option>un</option><option>kg</option><option>g</option><option>l</option><option>ml</option></select></div><button class="p" data-a="addItem">Adicionar item</button></div>';
+    h+='<h2>Novo local</h2><div class="card row"><input id="nl-n" placeholder="Ex.: Carro 4"><button class="p" data-a="addLoc">Adicionar</button></div>';
+  }
+  return h;
+}
+
+function vMov(){
+  if(!CW)return'<h1>Movimentar</h1><div class="empty">Você está no modo só leitura. Peça acesso de colaborador para registrar movimentos.</div>';
+  var t=val('m-t')||'entrada',it=val('m-i'),l=val('m-l'),h='<h1>Movimentar</h1><p class="s">Registre o que chegou, saiu ou mudou de carro.</p><div class="card f">';
+  h+='<label for="m-w">Seu nome</label><input id="m-w" value="'+esc(who)+'" data-c="who" placeholder="Quem está registrando">';
+  h+='<label for="m-t">O que aconteceu</label><select id="m-t" data-c="rerender"><option value="entrada">Entrada (chegou)</option><option value="transf">Transferir entre locais</option><option value="saida">Saída (entregue)</option><option value="ajuste">Ajustar contagem</option></select>';
+  h+='<label for="m-i">Item</label><select id="m-i" data-c="rerender">'+opts(items,it,'Escolha…')+'</select>';
+  h+='<label for="m-l">'+(t==='transf'?'De':'Local')+'</label><select id="m-l" data-c="rerender">'+opts(locs,l,'Escolha…')+'</select>';
+  if(t==='transf')h+='<label for="m-d">Para</label><select id="m-d">'+opts(locs,val('m-d'),'Escolha…')+'</select>';
+  h+='<label for="m-q">'+(t==='ajuste'?'Quantidade correta agora':'Quantidade')+'</label><input id="m-q" inputmode="decimal" placeholder="0">';
+  if(it&&l)h+='<div class="u">Saldo atual: <b>'+fmt(B(l,it))+' '+esc((I(it)||{}).unit||'')+'</b></div>';
+  return h+'<button class="p" data-a="reg">Registrar</button></div>';
+}
+
+function maxMake(r,l){var m=Infinity;r.items.forEach(function(x){m=Math.min(m,x.q>0?Math.floor(B(l,x.id)/x.q+1e-9):0)});return m===Infinity?0:m}
+function vRec(){
+  var h='<h1>Receitas</h1><p class="s">Escolha onde vai produzir e veja quantas dá para fazer com o saldo daquele local.</p>';
+  if(!recLoc&&locs.length)recLoc=locs[0].id;
+  h+='<label for="r-loc">Local de produção</label><select id="r-loc" data-c="rloc" style="margin-bottom:12px">'+opts(locs,recLoc)+'</select>';
+  if(!recs.length)h+='<div class="empty">Nenhuma receita ainda.</div>';
+  recs.forEach(function(r){
+    var n=mult[r.id]||1,mx=maxMake(r,recLoc),can=CW&&n<=mx;
+    h+='<div class="card"><div class="row"><div class="grow n">'+esc(r.name)+'</div>'+(CW?'<button class="x" data-a="delRec" data-id="'+r.id+'" aria-label="Remover receita">✕</button>':'')+'</div><div class="u" style="margin:4px 0 8px">Dá para fazer aqui: <b class="'+(mx>0?'ok':'bad')+'">'+mx+'</b></div>';
+    r.items.forEach(function(x){var g=I(x.id),need=x.q*n,have=B(recLoc,x.id);h+='<div class="line"><span>'+esc(g?g.name:'(item removido)')+'</span><span class="'+(have>=need-1e-9?'ok':'bad')+'">'+fmt(need)+' '+esc(g?g.unit:'')+' <span class="u">de '+fmt(have)+'</span></span></div>'});
+    h+='<div class="row" style="margin-top:10px"><span class="u">Fazer</span><input class="q" inputmode="numeric" value="'+n+'" data-c="mult" data-id="'+r.id+'"><button class="p grow" data-a="make" data-id="'+r.id+'"'+(can?'':' disabled')+'>Produzir</button></div></div>';
+  });
+  if(CW){
+    h+='<h2>Nova receita</h2><div class="card f"><input id="nr-n" placeholder="Nome (ex.: Hot dog)" value="'+esc(draft.name)+'" data-c="dname">';
+    var ing=items.filter(function(i){return!i.product});
+    draft.rows.forEach(function(r,k){h+='<div class="row"><select class="grow" data-c="drow" data-k="'+k+'">'+opts(ing,r.id,'Ingrediente…')+'</select><input class="q" inputmode="decimal" value="'+fmt(r.q)+'" data-c="drq" data-k="'+k+'" aria-label="Quantidade por unidade"></div>'});
+    h+='<div class="row"><button data-a="addRow">+ Ingrediente</button><button class="p grow" data-a="saveRec">Salvar receita</button></div><div class="u">Quantidades para fazer 1 unidade.</div></div>';
+  }
+  return h;
+}
+
+function vLog(){
+  var h='<h1>Registro</h1><p class="s">Tudo que foi movimentado, do mais recente para o mais antigo.</p>',n=0;
+  moves.slice().sort(function(a,b){return b.at-a.at}).forEach(function(m){
+    if(m.hide||n>=80)return;n++;
+    var i=I(m.item),l=L(m.loc),nm=i?esc(i.name):'?',u=i?esc(i.unit):'',q=fmt(Math.abs(m.d)),ln=l?esc(l.name):'?',t;
+    if(m.kind==='entrada')t='Entrada: +'+q+' '+u+' de '+nm+' em '+ln;
+    else if(m.kind==='saida')t='Saída: −'+q+' '+u+' de '+nm+' em '+ln;
+    else if(m.kind==='transf')t='Transferência: '+q+' '+u+' de '+nm+', '+ln+' para '+esc((L(m.to)||{name:'?'}).name);
+    else if(m.kind==='prod')t='Produzido: '+q+' '+nm+' em '+ln;
+    else t='Ajuste: '+(m.d>0?'+':'−')+q+' '+u+' de '+nm+' em '+ln;
+    h+='<div class="log">'+t+'<div class="u">'+when(m.at)+(m.by?' · '+esc(m.by):'')+'</div></div>';
+  });
+  return n?h:h+'<div class="empty">Nenhum movimento ainda.</div>';
+}
+
+function render(){
+  var keep={};
+  document.querySelectorAll('#app [id]').forEach(function(e){if(e.value!==undefined&&e.tagName!=='DIV'&&drop.indexOf(e.id)<0)keep[e.id]=e.value});
+  drop=[];calc();
+  var v;
+  if(failed)v='<h1>Anjos da Manhã</h1><div class="empty">'+failed+'</div>';
+  else if(loaded<4)v='<h1>Anjos da Manhã</h1><div class="empty">Carregando estoque…</div>';
+  else v=tab==='pn'?vPn():tab==='mv'?vMov():tab==='rc'?vRec():vLog();
+  document.getElementById('app').innerHTML=(msg?'<div class="msg" role="status">'+esc(msg)+'</div>':'')+v;
+  for(var k in keep){var e=document.getElementById(k);if(e&&e.value!==undefined)e.value=keep[k]}
+  document.getElementById('nav').innerHTML=[['pn','📦 Estoque'],['mv','🔁 Movimentar'],['rc','📋 Receitas'],['lg','🕒 Registro']].map(function(t){return'<button data-a="tab" data-t="'+t[0]+'" class="'+(tab===t[0]?'on':'')+'">'+t[1]+'</button>'}).join('');
+  msg='';
+}
+function sched(){clearTimeout(timer);timer=setTimeout(render,120)}
+function say(m){msg=m;render()}
+function send(ps,ok){return Promise.all(ps).then(function(){say(ok)}).catch(function(e){say('Não foi possível salvar. Verifique se você tem permissão de colaborador.')})}
+function mv(o){return DB.collection('moves').add(Object.assign({at:Date.now(),by:who,tid:uid()},o))}
+
+function reg(){
+  var t=val('m-t')||'entrada',it=val('m-i'),l=val('m-l'),d=val('m-d'),raw=parseFloat(String(val('m-q')).replace(',','.')),q=num(val('m-q'));
+  if(!it||!l)return say('Escolha o item e o local.');
+  if(t==='ajuste'){if(!isFinite(raw)||raw<0)return say('Digite a quantidade correta.');var df=raw-B(l,it);if(!df)return say('A contagem já está correta.');drop=['m-q'];return send([mv({item:it,loc:l,d:df,kind:'ajuste'})],'Contagem ajustada.')}
+  if(!q)return say('Digite a quantidade.');
+  drop=['m-q'];
+  if(t==='entrada')return send([mv({item:it,loc:l,d:q,kind:'entrada'})],'Entrada registrada.');
+  if(q>B(l,it))return say('Saldo insuficiente nesse local.');
+  if(t==='saida')return send([mv({item:it,loc:l,d:-q,kind:'saida'})],'Saída registrada.');
+  if(!d||d===l)return say('Escolha um local de destino diferente.');
+  var tid=uid();
+  return send([mv({item:it,loc:l,d:-q,kind:'transf',to:d,tid:tid}),mv({item:it,loc:d,d:q,kind:'transf',hide:true,tid:tid})],'Transferência registrada.');
+}
+function make(id){
+  var r=recs.find(function(x){return x.id===id}),n=mult[id]||1;
+  if(!r||n>maxMake(r,recLoc))return;
+  var ps=r.items.map(function(x){return mv({item:x.id,loc:recLoc,d:-x.q*n,kind:'cons',hide:true})});
+  ps.push(mv({item:r.pid,loc:recLoc,d:n,kind:'prod'}));
+  send(ps,n+' '+r.name+' produzidos.');
+}
+
+document.addEventListener('click',function(e){
+  var b=e.target.closest('[data-a]');if(!b)return;
+  var a=b.dataset.a,id=b.dataset.id;
+  if(a==='tab'){tab=b.dataset.t;render()}
+  else if(a==='loc'){locF=id;render()}
+  else if(a==='seed'){send(['Depósito','Carro 1','Carro 2','Carro 3'].map(function(n){return DB.collection('locations').doc(uid()).set({name:n})}),'Locais criados.')}
+  else if(a==='addItem'){var n=val('ni-n').trim();if(!n)return say('Digite o nome do item.');drop=['ni-n'];send([DB.collection('items').doc(uid()).set({name:n,unit:val('ni-u')||'un'})],n+' adicionado.')}
+  else if(a==='addLoc'){var n2=val('nl-n').trim();if(!n2)return say('Digite o nome do local.');drop=['nl-n'];send([DB.collection('locations').doc(uid()).set({name:n2})],n2+' adicionado.')}
+  else if(a==='reg')reg();
+  else if(a==='make')make(id);
+  else if(a==='delRec')send([DB.collection('recipes').doc(id).delete()],'Receita removida.');
+  else if(a==='addRow'){draft.rows.push({id:'',q:1});render()}
+  else if(a==='saveRec'){
+    var rows=draft.rows.filter(function(r){return r.id&&r.q>0});
+    if(!draft.name.trim())return say('Dê um nome à receita.');
+    if(!rows.length)return say('Escolha pelo menos um ingrediente.');
+    var pid=uid(),nm=draft.name.trim();draft={name:'',rows:[{id:'',q:1}]};drop=['nr-n'];
+    send([DB.collection('items').doc(pid).set({name:nm,unit:'un',product:true}),DB.collection('recipes').doc(uid()).set({name:nm,pid:pid,items:rows})],'Receita salva.');
+  }
+});
+document.addEventListener('change',function(e){
+  var el=e.target,c=el.dataset.c;if(!c)return;
+  if(c==='who'){who=el.value.trim();try{localStorage.setItem('adm-who',who)}catch(x){}}
+  else if(c==='rerender')render();
+  else if(c==='rloc'){recLoc=el.value;render()}
+  else if(c==='mult'){mult[el.dataset.id]=Math.floor(num(el.value))||1;render()}
+  else if(c==='dname')draft.name=el.value;
+  else if(c==='drow'){draft.rows[el.dataset.k].id=el.value}
+  else if(c==='drq')draft.rows[el.dataset.k].q=num(el.value);
+});
+document.addEventListener('input',function(e){if(e.target.dataset.c==='dname')draft.name=e.target.value});
+
+function sub(name,set,sort){
+  DB.collection(name).onSnapshot(function(s){
+    set(s.docs.map(function(x){return Object.assign({id:x.id},x.data())}).sort(sort||byName));
+    loaded=Math.max(loaded,0);if(!sub.seen[name]){sub.seen[name]=1;loaded++}
+    sched();
+  },function(){failed='Não foi possível carregar o estoque. Recarregue a página.';render()});
+}
+sub.seen={};
+async function start(){
+  render();
+  var t=setTimeout(function(){if(!DB){failed='Entre na sua conta do Claude para ver o estoque ao vivo.';render()}},10000);
+  try{DB=await claude.use('db')}catch(e){DB=null}
+  clearTimeout(t);
+  if(!DB){failed='Entre na sua conta do Claude para ver o estoque ao vivo.';render();return}
+  try{var u=await claude.use('user');if(u){var w=await u.can('data.write');if(w===false)CW=false}}catch(e){}
+  sub('items',function(d){items=d});
+  sub('locations',function(d){locs=d});
+  sub('recipes',function(d){recs=d});
+  sub('moves',function(d){moves=d},function(a,b){return a.at-b.at});
+}
+start();
+</script>
+</body>
+</html>
